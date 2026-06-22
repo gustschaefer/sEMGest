@@ -1,0 +1,118 @@
+================================================================
+EMG GESTURE SIMULATOR --- SETUP RAPIDO (Windows / Linux / macOS)
+================================================================
+
+Requisitos
+----------
+- Python 3.10 ou mais novo
+- ~500 MB livres em disco (modelos + dataset placeholder)
+- Apenas para uso com o hardware ESP32 real: cabo USB e a placa
+  conectada (drivers nativos no macOS/Linux; no Windows, instalar
+  o driver da Espressif se for ESP32-S3 com USB-CDC nativo).
+
+
+1) Criar ambiente virtual e instalar dependencias
+--------------------------------------------------
+
+  python3 -m venv .venv
+  source .venv/bin/activate              # Linux/macOS
+  # .venv\Scripts\activate               # Windows PowerShell
+
+  pip install --upgrade pip
+  pip install -r simulator/requirements.txt
+
+  # se algo nao instalar (ex.: PyOpenGL no Apple Silicon), usar versoes
+  # exatas testadas:
+  pip install -r simulator/requirements-locked.txt
+
+
+2) Verificar que esta tudo funcionando
+---------------------------------------
+
+  # demonstracao sem hardware (gestos aleatorios)
+  python3 simulator/main.py --mode synthetic
+
+  # mesma coisa, mas com modelo treinado classificando
+  python3 simulator/main.py --mode synthetic \
+      --model simulator/models/tcc_p1_svm.joblib
+
+A janela 3D deve abrir.  Tecla ESC fecha.
+
+
+3) Operacao em tempo real com a PCB
+------------------------------------
+
+  # macOS / Linux (autodetect de porta)
+  python3 simulator/main.py --mode hardware \
+      --model simulator/models/tcc_p1_svm.joblib
+
+  # Windows (passar a porta explicita)
+  python simulator/main.py --mode hardware --port COM3 \
+      --model simulator/models/tcc_p1_svm.joblib
+
+Para usar o modelo do P2, trocar `tcc_p1_svm.joblib` por
+`tcc_p2_svm.joblib`.
+
+LDA e Random Forest tambem estao disponiveis:
+  --model simulator/models/tcc_p1_lda.joblib
+  --model simulator/models/tcc_p1_rf.joblib
+
+
+4) Replay sem hardware (testar o pipeline com CSV gravado)
+-----------------------------------------------------------
+
+(So macOS / Linux --- requer pseudo-terminal POSIX)
+
+Terminal 1 (transmissor):
+  python3 simulator/tools/esp32_simulator.py --participant P1 --loop
+
+Ele imprime algo como `/dev/ttys013`.  Em outro terminal:
+  python3 simulator/main.py --mode hardware --port /dev/ttys013 \
+      --model simulator/models/tcc_p1_svm.joblib
+
+
+5) Notebooks (treino / relatorios)
+-----------------------------------
+
+Para apenas executar:
+  cd simulator/notebooks
+  python3 -m nbconvert --to notebook --execute --inplace 09_relatorio_final_p1.ipynb
+
+Para abrir no Jupyter:
+  jupyter lab simulator/notebooks/
+
+
+Lista completa de flags
+------------------------
+Ver `simulator/CLI.txt`.
+
+
+Arquivos importantes para rodar
+--------------------------------
+
+  simulator/main.py                            entry-point CLI
+  simulator/requirements.txt                   dependencias
+  simulator/requirements-locked.txt            versoes exatas (fallback)
+  simulator/CLI.txt                            referencia completa de comandos
+  simulator/data/tcc_dataset/P{1,2}/*.csv      dataset proprio (sEMG)
+  simulator/models/tcc_p{1,2}_{svm,lda,rf}.joblib  modelos treinados
+  simulator/models/svm_model.joblib            modelo NinaPro DB5 (legado)
+
+
+Problemas comuns
+----------------
+
+* "ModuleNotFoundError: No module named 'simulator'"
+    Rodar a partir da raiz do projeto, NAO de dentro de `simulator/`.
+
+* "Error: no serial port found" no --mode hardware
+    A placa nao esta enumerada. No macOS: `ls /dev/cu.usb*` deve mostrar
+    algo tipo `usbmodem101`.  Se nao mostrar, verificar cabo USB de
+    dados (nao "so-carga") e/ou alimentacao do circuito (USB e bateria
+    competem se nao tiver diodo OR-ing).
+
+* Janela OpenGL preta no Linux:
+    Instalar libs do sistema:  sudo apt install libgl1-mesa-glx libglu1-mesa
+
+* No Windows, pygame trava em "No video mode set":
+    Atualizar drivers da GPU; ou rodar com --headless para teste de pipeline.

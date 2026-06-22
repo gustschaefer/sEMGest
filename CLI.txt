@@ -1,0 +1,342 @@
+=====================================================================
+EMG GESTURE SIMULATOR --- REFERENCIA COMPLETA DE COMANDOS
+=====================================================================
+
+Toda invocacao usa python3 (nao python). Rodar a partir da raiz do
+projeto (tcc_agent/). Estrutura geral:
+
+  1. simulator/main.py                       -- simulador (mao 3D + pipeline)
+  2. simulator/tools/esp32_simulator.py      -- replay CSVs por porta virtual
+  3. simulator/tools/generate_tcc_dataset.py -- gerador de dataset placeholder
+  4. Notebooks (jupyter nbconvert)
+
+
+=====================================================================
+1. SIMULADOR PRINCIPAL --- simulator/main.py
+=====================================================================
+
+Executa o pipeline EMG -> features TD4 -> classificador -> render 3D
+da mao com o classificador escolhido. Modos de entrada distintos
+permitem alimentar o pipeline com sinais sinteticos, gravacoes do
+NinaPro DB5, eventos de teclado ou stream real do hardware ESP32.
+
+FLAGS
+-----
+
+--mode {keyboard,synthetic,ninapro,demo,hardware}
+        Fonte de dados (default: synthetic)
+        - keyboard  : teclado controla gestos diretamente. Adicione
+                      --generate-emg para que o gesto pressionado
+                      gere EMG sintetico e passe pelo pipeline.
+        - synthetic : auto-cicla gestos com EMG gerado.
+        - ninapro   : replay de gravacoes do NinaPro DB5 (.mat).
+                      Requer --data-path.
+        - demo      : segure tecla para gesto, solte para repouso.
+                      Sem classificador.
+        - hardware  : recebe CSV via USB serial do ESP32 a 1 kHz.
+
+--port PORT
+        Porta serial do ESP32 (so para --mode hardware).
+        Ex.: /dev/tty.usbserial-XXXX (macOS),
+             /dev/ttyUSB0           (Linux),
+             COM3                   (Windows).
+        Omitir = tenta autodetectar via VID/nome.
+
+--baud BAUD
+        Taxa serial nominal (default: 115200). Ignorada em USB-CDC,
+        mantida para compatibilidade.
+
+--model PATH.joblib
+        Bundle do modelo treinado (svm/lda/rf). Sem este flag,
+        usa-se um DummyClassifier baseado em distancia RMS.
+
+--dataset {ninapro,tcc}
+        Preset que fixa n_channels, sample_rate, filter_enabled e
+        feature_set. Se omitido, e inferido a partir do bundle do
+        modelo ou do --mode:
+        - ninapro = 8 canais @ 200 Hz, filtro digital ON
+        - tcc     = 4 canais @ 1 kHz, filtro digital OFF
+                    (cadeia analogica Sallen-Key 20-500 Hz)
+
+--data-path PATH
+        Diretorio do sujeito NinaPro DB5 (so para --mode ninapro).
+        Ex.: simulator/data/ninapro/1000116/s1/
+
+--features {td4,td9}
+        Conjunto de features (default: td4 = MFL, MSR, WAMP, LS).
+        td9 e legado; o TCC usa apenas td4.
+
+--classifier {svm,lda,rf}
+        Apenas rotulo de exibicao no HUD (default: svm). O modelo
+        carregado em --model determina o algoritmo real.
+
+--n-channels N
+        Sobrescreve o numero de canais. Default: 8 para ninapro,
+        4 para os demais modos.
+
+--no-filter
+        Desliga o filtro Butterworth digital. Automatico para o
+        preset tcc (HW analog ja filtra); util para experimentos.
+
+--headless
+        Roda sem janela OpenGL (so o pipeline). Util para benchmark.
+
+--generate-emg
+        So vale para --mode keyboard: gera EMG sintetico do gesto
+        pressionado e injeta no pipeline completo (em vez de pular
+        direto para a render 3D).
+
+POLITICA DE TROCA DE GESTO (assimetrica)
+----------------------------------------
+
+--gesture-threshold FLOAT
+        Confianca minima para a mao trocar para um gesto ATIVO.
+        Default: 0.85. Quanto maior, mais conservador.
+
+--rest-threshold FLOAT
+        Confianca minima para a mao entrar em REPOUSO.
+        Default: 0.40. Propositalmente baixo --- REST e o estado
+        seguro de fallback.
+
+--rest-fallback-ms FLOAT
+        Se nenhuma classe passa seu threshold por este tempo, a
+        mao volta para REST. Default: 800 ms. Use 0 para desligar
+        o fallback temporal (comportamento "trava no ultimo
+        gesto" do simulador antigo).
+
+VISUALIZACAO DO EMG (escala fixa)
+----------------------------------
+
+--emg-y-range FLOAT
+        Amplitude fixa exibida em cada canal (sinal mapeado para
+        +/-FLOAT na faixa do canal). Mantem a distincao visual
+        entre repouso e contracao entre frames, em vez de
+        auto-escalar a cada redraw.
+        Defaults:
+          - 800  (preset tcc, hardware ESP32 pos-DC-removal)
+          - 150  (preset ninapro, int8 +/-128)
+        Aumente para "diminuir o zoom" se a linha estiver
+        clipando; diminua para destacar variacoes pequenas do
+        repouso.
+
+JANELA
+------
+
+--width  N    largura da janela em pixels (default: 1280)
+--height N    altura da janela em pixels  (default: 720)
+--fps    N    FPS alvo (default: 60)
+
+EXEMPLOS
+--------
+
+# Modo synthetic (default), demonstracao auto
+python3 simulator/main.py
+
+# Modo demo: teclas 0-6 controlam o gesto, sem inferencia
+python3 simulator/main.py --mode demo
+
+# Modo keyboard com geracao de EMG -> passa pelo pipeline
+python3 simulator/main.py --mode keyboard --generate-emg \
+    --model simulator/models/tcc_p1_svm.joblib
+
+# NinaPro: replay do sujeito s1 + modelo treinado em NinaPro
+python3 simulator/main.py --mode ninapro --dataset ninapro \
+    --data-path simulator/data/ninapro/1000116/s1/ \
+    --model simulator/models/svm_model.joblib
+
+# Hardware ESP32 com modelo P1 (autodetect da porta)
+python3 simulator/main.py --mode hardware \
+    --model simulator/models/tcc_p1_svm.joblib
+
+# Hardware ESP32 com porta explicita
+python3 simulator/main.py --mode hardware \
+    --port /dev/tty.usbserial-XXXX \
+    --model simulator/models/tcc_p1_svm.joblib
+
+# Hardware com porta virtual (vinda do esp32_simulator.py)
+python3 simulator/main.py --mode hardware \
+    --port /dev/ttys013 \
+    --model simulator/models/tcc_p1_svm.joblib
+
+# Politica mais restrita: so commita gestos com confianca altissima
+python3 simulator/main.py --mode hardware --model ... \
+    --gesture-threshold 0.92 --rest-threshold 0.30
+
+# Politica mais responsiva: gesto entra mais facil, REST agressivo
+python3 simulator/main.py --mode hardware --model ... \
+    --gesture-threshold 0.75 --rest-threshold 0.50 --rest-fallback-ms 400
+
+# Politica antiga (uniforme, sem fallback)
+python3 simulator/main.py --mode hardware --model ... \
+    --gesture-threshold 0.95 --rest-threshold 0.95 --rest-fallback-ms 999999
+
+# Zoom maior no plot EMG (destaca detalhes do repouso)
+python3 simulator/main.py --mode hardware --model ... --emg-y-range 400
+
+# Zoom menor (acomoda contracoes muito fortes sem clipping)
+python3 simulator/main.py --mode hardware --model ... --emg-y-range 1500
+
+# Benchmark headless do pipeline (sem GUI)
+python3 simulator/main.py --mode synthetic --headless \
+    --model simulator/models/tcc_p1_svm.joblib
+
+
+=====================================================================
+2. ESP32 SIMULATOR --- simulator/tools/esp32_simulator.py
+=====================================================================
+
+Replica o stream da placa ESP32 lendo CSVs gravados e enviando-os
+por uma porta serial virtual (pty). Permite exercitar o caminho
+--mode hardware do simulador sem a PCB conectada. Macos/Linux only.
+
+Fluxo: o tool imprime o nome da porta slave (ex.: /dev/ttys013) e
+fica esperando ate alguem abrir a porta. Quando o consumidor (o
+simulator) abre, o stream comeca a 1 kHz com pacing correto.
+
+FLAGS
+-----
+
+--participant ID         Subpasta sob tcc_dataset/ (default: P1)
+--data-dir PATH          Sobrescreve a raiz do dataset
+--gesture NAME           Toca apenas um gesto especifico. Sem este
+                         flag, cicla pelos 6 gestos.
+                         (punho_fechado, mao_aberta, pinca,
+                          apontar, polegar_cima, abducao_dedos)
+--loop                   Repete a playlist eternamente
+--rate FLOAT             Multiplicador da velocidade (default: 1.0)
+                         2.0 = comprime 80s em 40s reais
+--duration FLOAT         Para apos N segundos (0 = ilimitado)
+--header                 Envia 1 linha de cabecalho CSV no inicio
+--quiet                  Suprime barra de progresso
+
+EXEMPLOS
+--------
+
+# Cycle pelos 6 gestos do P1 (cada arquivo ~123-131s reais)
+python3 simulator/tools/esp32_simulator.py --participant P1
+
+# Um gesto especifico em loop infinito
+python3 simulator/tools/esp32_simulator.py --participant P1 \
+    --gesture punho_fechado --loop
+
+# Acelerado 2x para testes rapidos
+python3 simulator/tools/esp32_simulator.py --participant P1 --rate 2.0
+
+# So 30 segundos
+python3 simulator/tools/esp32_simulator.py --participant P1 --duration 30
+
+
+FLUXO COMPLETO (DOIS TERMINAIS)
+-------------------------------
+
+Terminal 1 (replay):
+  python3 simulator/tools/esp32_simulator.py --participant P1
+
+Saida (exemplo):
+  =================================================================
+  ESP32 stream simulator ready
+  =================================================================
+    Serial port (slave): /dev/ttys013
+    ...
+  Streaming will begin when the consumer opens the port (Ctrl+C to stop).
+    Waiting for consumer to open the serial port...
+
+Terminal 2 (simulador, copia a porta do Terminal 1):
+  python3 simulator/main.py --mode hardware --port /dev/ttys013 \
+      --model simulator/models/tcc_p1_svm.joblib
+
+
+=====================================================================
+3. GERADOR DE DATASET PLACEHOLDER --- simulator/tools/generate_tcc_dataset.py
+=====================================================================
+
+Gera 2 participantes (P1, P2) x 6 gestos x 80s @ 1 kHz com perfis de
+ativacao plausiveis, seguindo o protocolo 5s gesto + 3s repouso x 10
+reps. Usado para validar o pipeline antes da coleta real.
+
+Quando os dados reais chegam, basta substituir os CSVs em
+simulator/data/tcc_dataset/P{1,2}/ pelos arquivos coletados.
+
+USO
+---
+
+python3 simulator/tools/generate_tcc_dataset.py
+
+Saida em simulator/data/tcc_dataset/:
+  P1/
+    punho_fechado.csv   mao_aberta.csv    pinca.csv
+    apontar.csv         polegar_cima.csv  abducao_dedos.csv
+  P2/  (mesmos 6 arquivos)
+
+Cada arquivo: 80.000 amostras com colunas
+  timestamp_us, CH1, CH2, CH3, CH4
+
+
+=====================================================================
+4. NOTEBOOKS --- jupyter / nbconvert
+=====================================================================
+
+Para reproduzir os relatorios/figuras do TCC sem abrir o Jupyter:
+
+# Treinamento intra-sujeito do P1 (15 reps)
+cd simulator/notebooks
+python3 -m nbconvert --to notebook --execute --inplace \
+    08_treinamento_p1_intra.ipynb
+
+# Relatorio final P1 (consume os modelos de 08)
+python3 -m nbconvert --to notebook --execute --inplace \
+    09_relatorio_final_p1.ipynb
+
+# Treinamento multi-participante + LOSO (quando P2 estiver pronto)
+python3 -m nbconvert --to notebook --execute --inplace \
+    06_treinamento_tcc_dataset.ipynb
+
+# Exploracao do dataset proprio
+python3 -m nbconvert --to notebook --execute --inplace \
+    07_exploracao_tcc_dataset.ipynb
+
+# NinaPro DB5 (pre-validacao)
+python3 -m nbconvert --to notebook --execute --inplace \
+    01_model_training_evaluation.ipynb
+
+
+=====================================================================
+TIPS RAPIDAS
+=====================================================================
+
+* Sempre rodar a partir da raiz do projeto (tcc_agent/), nao de
+  dentro de subpastas.
+
+* Para macOS: use python3, nao python.
+
+* Para ver as flags vivas do simulador:
+    python3 simulator/main.py --help
+
+* Para auto-completar a porta no macOS sem precisar do nome:
+    ls /dev/tty.usbserial-* /dev/tty.usbmodem*
+
+* Para apenas ver se um bundle e do TCC ou NinaPro:
+    python3 -c "import joblib; b=joblib.load('simulator/models/tcc_p1_svm.joblib'); \
+        print({k: b.get(k) for k in ['sample_rate','n_channels','dataset_name']})"
+
+
+=====================================================================
+MODELOS DISPONIVEIS EM simulator/models/
+=====================================================================
+
+  svm_model.joblib       NinaPro DB5, 8 ch @ 200 Hz (combinado s1-s8)
+  lda_model.joblib       idem
+  rf_model.joblib        idem
+
+  tcc_svm.joblib         TCC dataset combinado P1+P2 (placeholder ate
+  tcc_lda.joblib         a coleta de P2)
+  tcc_rf.joblib
+
+  tcc_p1_svm.joblib      TCC intra-sujeito P1, hiperparams otimizados
+  tcc_p1_lda.joblib      via Grid Search 5-fold
+  tcc_p1_rf.joblib
+
+
+
+cd /Users/gustavo.schaefer/Documents/UTFPR/TCC/tcc_agent   
+python3 simulator/tools/esp32_simulator.py --participant P1

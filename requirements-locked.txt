@@ -1,0 +1,23 @@
+# EMG Gesture Simulator --- pinned dependency versions
+#
+# Exact versions reproduced from the development machine.  Use this file when
+# the loose ranges in `requirements.txt` produce a broken environment (e.g.
+# on Apple Silicon with newer PyOpenGL builds).
+#
+#     pip install -r simulator/requirements-locked.txt
+#
+# Python 3.10+.
+
+numpy==1.26.4
+scipy==1.14.1
+scikit-learn==1.5.2
+joblib==1.4.2
+pandas==2.2.3
+
+pygame==2.6.1
+PyOpenGL==3.1.10
+PyOpenGL-accelerate==3.1.10
+pyserial==3.5
+
+matplotlib==3.9.2
+seaborn==0.13.2

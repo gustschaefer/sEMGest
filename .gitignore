@@ -1,0 +1,26 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.ipynb_checkpoints/
+.venv/
+venv/
+
+# OS
+.DS_Store
+
+# Backups
+*.bak
+*.bak.*
+
+# Datasets (não redistribuídos — baixe NinaPro DB5 e coloque em data/ninapro/)
+data/ninapro/
+data/tcc_dataset/
+sample_data/
+
+# Modelos Random Forest (.joblib muito grandes) — gerar localmente via notebooks
+models/*rf*.joblib
+
+# Figuras geradas pelos notebooks
+notebooks/figures/
+notebooks/figures_preview/

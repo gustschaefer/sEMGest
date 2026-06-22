@@ -1,0 +1,27 @@
+# EMG Gesture Simulator --- runtime dependencies
+#
+# Install with:
+#     pip install -r simulator/requirements.txt
+#
+# Python 3.10 or newer is required.  Use a virtualenv when possible:
+#     python3 -m venv .venv && source .venv/bin/activate
+#
+
+# --- Core: signal processing, ML, I/O ----------------------------------------
+numpy>=1.24
+scipy>=1.10
+scikit-learn>=1.2
+joblib>=1.2
+pandas>=2.0
+
+# --- Real-time simulator (main.py) -------------------------------------------
+pygame>=2.5
+PyOpenGL>=3.1.7
+PyOpenGL-accelerate>=3.1.7
+pyserial>=3.5                # USB-CDC stream from the ESP32 (--mode hardware)
+
+# --- Notebooks / figures (training + reports) --------------------------------
+matplotlib>=3.7
+seaborn>=0.12
+jupyterlab>=4.0              # optional: only needed to open notebooks interactively
+nbconvert>=7.0               # used by the headless training scripts

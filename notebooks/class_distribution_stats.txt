@@ -1,0 +1,12 @@
+Per-class counts (before balancing):
+  0: 254301
+  1: 3109
+  2: 3369
+  3: 3786
+  4: 3575
+  5: 4069
+  6: 3042
+Total: 275251
+Per class after undersampling: 3042
+Total after undersampling: 21294
+Imbalance ratio: 83.60:1
