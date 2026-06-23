@@ -1,0 +1,16 @@
+idf_component_register(
+    SRCS
+        "main.c"
+        "adc_sampler.c"
+        "dsp_filters.c"
+        "usb_sender.c"
+    INCLUDE_DIRS
+        "."
+    REQUIRES
+        esp_adc
+        esp_timer
+        esp_driver_usb_serial_jtag
+        freertos
+        driver
+        log
+)
